@@ -22,11 +22,9 @@ if ! grep -qs "define Device/youhua_pt1570_r10_4ge$" target/linux/taurus/image/M
 fi
 test -f target/linux/taurus/dts/rtl9617c-pt1570-r10-4ge.dts
 grep -q '^BOARD:=taurus$' target/linux/taurus/Makefile
-# honk check_kernel 只认 .ko 文件，sch_ingress 必须是 =m（上游 workflow 硬前提）
-if ! grep -qx 'CONFIG_NET_SCH_INGRESS=m' target/linux/taurus/config-6.18; then
-  echo "::error::CONFIG_NET_SCH_INGRESS=m missing in taurus config-6.18; honk will report kernel_module_missing"
-  exit 1
-fi
+# honk check_kernel 只认 .ko 文件，sch_ingress 必须是 =m（上游 workflow 硬前提）。
+# 上游 81d6efd 起 config-6.18 改为 =y 内置，这里不再硬失败，
+# 第 4 节 fragment 统一改回 =m 后再断言（恢复 Dec25 成功版配置）。
 # honk-inbound 源码与 daeuniverse 包定义必须齐全；native-ui 靠
 # ci/fetch-doona.sh 拉 pins.env 锁定的 doona 并嵌入，缺了就不是 honk+doona。
 test -f "$HONK_SRC/Cargo.toml"
@@ -116,7 +114,13 @@ else
       set_kernel_symbol "$f" "$sym" y
     done
     set_kernel_symbol "$f" CONFIG_DEBUG_INFO_REDUCED n
+    # sch_ingress 必须 =m 出 .ko（honk check_kernel 只认 .ko，上游现为 =y）
+    set_kernel_symbol "$f" CONFIG_NET_SCH_INGRESS m
   done
+  if ! grep -qsx 'CONFIG_NET_SCH_INGRESS=m' "${kernel_configs[@]}"; then
+    echo "::error::CONFIG_NET_SCH_INGRESS=m not present in any taurus kernel fragment after edit; honk will report kernel_module_missing"
+    exit 1
+  fi
   # 提前暴露 fragment 没改到的问题，别等 toolchain 编完才在 verify 阶段发现。
   echo "kernel fragment BPF/BTF symbols after edit:"
   grep -H -E '^CONFIG_(DEBUG_INFO|DEBUG_INFO_BTF|FUNCTION_TRACER|DYNAMIC_FTRACE|BPF|BPF_SYSCALL|BPF_JIT|CGROUP_BPF)=' \
