@@ -28,7 +28,7 @@ name: Build PT1570 ImageBuilder (one-time full build)
         default: true
 
 permissions:
-  contents: read
+  contents: write  # gh release create 需要；read 时 step28 必失败 (run#2)
 
 concurrency:
   group: build-pt1570-r10-honk-inbound-${{ github.ref }}
@@ -407,17 +407,6 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Publish ImageBuilder release
-        if: success()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          tag="imagebuilder-${{ steps.resolve.outputs.source_sha }}"
-          gh release create "$tag" --title "PT1570 ImageBuilder ${{ steps.resolve.outputs.source_sha }}" --notes "Standalone ImageBuilder (taurus/generic, honk+pon packages included). Use package-image workflow to assemble firmware in minutes." openwrt/bin/targets/taurus/generic/*imagebuilder* || gh release upload "$tag" openwrt/bin/targets/taurus/generic/*imagebuilder* --clobber
-          echo "IB_TAG=$tag" >> "$GITHUB_ENV"
-
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         with:
@@ -438,6 +427,17 @@ jobs:
             openwrt/bin/packages/**/luci-app-honk*.apk
           if-no-files-found: warn
           retention-days: 30
+
+      - name: Publish ImageBuilder release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="imagebuilder-${{ steps.resolve.outputs.source_sha }}"
+          gh release create "$tag" --title "PT1570 ImageBuilder ${{ steps.resolve.outputs.source_sha }}" --notes "Standalone ImageBuilder (taurus/generic, honk+pon packages included). Use package-image workflow to assemble firmware in minutes." openwrt/bin/targets/taurus/generic/*imagebuilder* || gh release upload "$tag" openwrt/bin/targets/taurus/generic/*imagebuilder* --clobber
+          echo "IB_TAG=$tag" >> "$GITHUB_ENV"
 
       - name: Upload build logs on failure
         if: failure()

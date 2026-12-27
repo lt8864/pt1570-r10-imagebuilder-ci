@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  actions: read  # 无 release 时下载 build-imagebuilder 的 IB artifact
 
 jobs:
   package:
@@ -44,28 +45,50 @@ jobs:
         run: |
           set -euo pipefail
           url="$IB_URL"
+          artifact_id=""
           if [ -z "$url" ]; then
-            url="$(gh release list --limit 20 --json tagName -q '.[] | select(.tagName | startswith("imagebuilder-")) | .tagName' | head -n1 | xargs -I{} gh release view {} --json assets -q '.assets[] | select(.name | contains("imagebuilder")) | .url' | head -n1)"
+            url="$(gh release list --limit 20 --json tagName -q '.[] | select(.tagName | startswith("imagebuilder-")) | .tagName' | head -n1 | xargs -r -I{} gh release view {} --json assets -q '.assets[] | select(.name | contains("imagebuilder")) | .url' | head -n1 || true)"
           fi
-          [ -n "$url" ] || { echo "::error::no ImageBuilder found; run build-imagebuilder first or pass ib_url"; exit 1; }
+          if [ -z "$url" ]; then
+            # 回退：build-imagebuilder 已上传 IB artifact 但 release 发布失败时
+            # (run#2 52149355579)，直接用最新未过期 IB artifact，避免重跑全编。
+            artifact_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired == false and (.name | startswith("pt1570-imagebuilder-")))] | sort_by(.created_at) | last | .id // empty')"
+          fi
+          if [ -z "$url" ] && [ -z "$artifact_id" ]; then
+            echo "::error::no ImageBuilder release or artifact found; run build-imagebuilder first or pass ib_url"; exit 1
+          fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "IB: $url"
+          echo "artifact_id=$artifact_id" >> "$GITHUB_OUTPUT"
+          echo "IB url=$url artifact_id=$artifact_id"
 
       - name: Cache ImageBuilder tarball
         uses: actions/cache@v4
         with:
-          path: ib.tar.*
-          key: pt1570-ib-${{ hashFiles('ci/config/packages.txt') }}-${{ steps.ib.outputs.url }}
+          path: ib.tarball
+          key: pt1570-ib-${{ hashFiles('ci/config/packages.txt') }}-${{ steps.ib.outputs.url }}-${{ steps.ib.outputs.artifact_id }}
 
       - name: Download and extract ImageBuilder
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          if ! ls ib.tar.* >/dev/null 2>&1; then
-            curl -fL --retry 3 -o ib.tar.zst "${{ steps.ib.outputs.url }}"
+          if [ ! -s ib.tarball ]; then
+            if [ -n "${{ steps.ib.outputs.artifact_id }}" ]; then
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${{ steps.ib.outputs.artifact_id }}/zip" > ib-artifact.zip
+              rm -rf ib-artifact && mkdir ib-artifact
+              unzip -o -q ib-artifact.zip -d ib-artifact
+              ls -lh ib-artifact/
+              count="$(find ib-artifact -maxdepth 1 -type f -name '*imagebuilder*' | wc -l)"
+              [ "$count" = "1" ] || { echo "::error::expected 1 imagebuilder tarball in artifact, got $count"; exit 1; }
+              mv "$(find ib-artifact -maxdepth 1 -type f -name '*imagebuilder*')" ib.tarball
+            else
+              curl -fL --retry 3 -o ib.tarball "${{ steps.ib.outputs.url }}"
+            fi
           fi
+          ls -lh ib.tarball
           mkdir -p ib
-          tar -xf ib.tar.* -C ib --strip-components=1
+          tar -xf ib.tarball -C ib --strip-components=1
           ls ib
           make -C ib info | head -40
 
