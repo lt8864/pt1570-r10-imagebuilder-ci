@@ -1,0 +1,108 @@
+name: Package PT1570 firmware (ImageBuilder, pon+honk)
+
+# 预编译包组装，不编译源码：下载 standalone ImageBuilder（build-imagebuilder
+# 一次全编产出并发布 release），make image 组装固件，几分钟完成。
+# IB 默认包集只有 DEFAULT+DEVICE_PACKAGES，LuCI/honk 等必须经 PACKAGES=
+# 显式加入，故包清单取 config/packages.txt（全编 config 的 =y 包）+ 输入附加包。
+
+on:
+  workflow_dispatch:
+    inputs:
+      ib_url:
+        description: "ImageBuilder tarball URL (release asset; empty = latest imagebuilder-* release of this repo)"
+        required: false
+        default: ""
+      extra_packages:
+        description: "Extra packages (space separated)"
+        required: false
+        default: "luci-app-rtl9617c-pon luci-i18n-rtl9617c-pon-zh-cn"
+      honk_apk_url:
+        description: "Optional external honk apk URL to inject into IB packages/"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: PT1570-R10-4GE image (pon+honk)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout CI assets
+        uses: actions/checkout@v4
+        with:
+          path: ci
+
+      - name: Resolve ImageBuilder URL
+        id: ib
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IB_URL: ${{ inputs.ib_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="$IB_URL"
+          if [ -z "$url" ]; then
+            url="$(gh release list --limit 20 --json tagName -q '.[] | select(.tagName | startswith("imagebuilder-")) | .tagName' | head -n1 | xargs -I{} gh release view {} --json assets -q '.assets[] | select(.name | contains("imagebuilder")) | .url' | head -n1)"
+          fi
+          [ -n "$url" ] || { echo "::error::no ImageBuilder found; run build-imagebuilder first or pass ib_url"; exit 1; }
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "IB: $url"
+
+      - name: Cache ImageBuilder tarball
+        uses: actions/cache@v4
+        with:
+          path: ib.tar.*
+          key: pt1570-ib-${{ hashFiles('ci/config/packages.txt') }}-${{ steps.ib.outputs.url }}
+
+      - name: Download and extract ImageBuilder
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! ls ib.tar.* >/dev/null 2>&1; then
+            curl -fL --retry 3 -o ib.tar.zst "${{ steps.ib.outputs.url }}"
+          fi
+          mkdir -p ib
+          tar -xf ib.tar.* -C ib --strip-components=1
+          ls ib
+          make -C ib info | head -40
+
+      - name: Inject external honk apk (optional)
+        if: inputs.honk_apk_url != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          # APK 版 IB：.apk 放 packages/ 即被索引（target/imagebuilder/files/README.apk.md）
+          curl -fL --retry 3 -o ib/packages/honk-external.apk "${{ inputs.honk_apk_url }}"
+
+      - name: Assemble firmware
+        shell: bash
+        run: |
+          set -euo pipefail
+          pkgs="$(tr '\n' ' ' < ci/config/packages.txt) ${{ inputs.extra_packages }}"
+          echo "PACKAGES=$pkgs"
+          make -C ib image PROFILE="youhua_pt1570_r10_4ge" \
+            PACKAGES="$pkgs" \
+            FILES="$GITHUB_WORKSPACE/ci/files" \
+            BIN_DIR="$GITHUB_WORKSPACE/out" V=s
+
+      - name: Verify manifest contains pon+honk
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh out/
+          manifest="$(ls out/*.manifest | head -n1)"
+          for p in honk luci-app-honk rtl9617c-pon-control luci-app-rtl9617c-pon vmlinux-btf-builtin kmod-sched-bpf kmod-veth; do
+            grep -E "^$p - " "$manifest" || { echo "::error::$p not in manifest"; cat "$manifest"; exit 1; }
+          done
+          sha256sum out/*-squashfs-sysupgrade.itb | tee out/SHA256SUMS
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: pt1570-r10-4ge-pon-honk-imagebuilder
+          path: out/*
+          if-no-files-found: error
+          retention-days: 30
