@@ -90,7 +90,10 @@ jobs:
           mkdir -p ib
           tar -xf ib.tarball -C ib --strip-components=1
           ls ib
-          make -C ib info | head -40
+          # 不要 make info | head：pipefail 下 head 关管道 -> Broken pipe 杀步 (package run#1)
+          make -C ib info > ib-info.txt
+          head -40 ib-info.txt
+          grep -q 'youhua_pt1570_r10_4ge' ib-info.txt
 
       - name: Inject external honk apk (optional)
         if: inputs.honk_apk_url != ''
