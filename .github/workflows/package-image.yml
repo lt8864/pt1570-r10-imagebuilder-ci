@@ -107,7 +107,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          pkgs="$(tr '\n' ' ' < ci/config/packages.txt) ${{ inputs.extra_packages }}"
+          # IB 默认包集含上游默认变体 dnsmasq-full/ip-tiny/firewall(fw3)，但全编
+          # 按 prepare 断言只编了 dnsmasq/ip-full/firewall4，IB 包仓库无前三者；
+          # 不用 -pkg 剔除默认集，apk 直接报 no such package (package run#2)。
+          pkgs="-dnsmasq-full -ip-tiny -firewall $(tr '\n' ' ' < ci/config/packages.txt) ${{ inputs.extra_packages }}"
           echo "PACKAGES=$pkgs"
           make -C ib image PROFILE="youhua_pt1570_r10_4ge" \
             PACKAGES="$pkgs" \
