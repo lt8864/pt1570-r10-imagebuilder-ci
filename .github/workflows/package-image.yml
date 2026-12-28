@@ -40,6 +40,7 @@ jobs:
         id: ib
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           IB_URL: ${{ inputs.ib_url }}
         shell: bash
         run: |
