@@ -1,4 +1,4 @@
-name: Package PT1570 firmware (ImageBuilder, pon+honk)
+name: Package PT1570 firmware (ImageBuilder, pon+honk+doona)
 
 # 预编译包组装，不编译源码：下载 standalone ImageBuilder（build-imagebuilder
 # 一次全编产出并发布 release），make image 组装固件，几分钟完成。
@@ -27,7 +27,7 @@ permissions:
 
 jobs:
   package:
-    name: PT1570-R10-4GE image (pon+honk)
+    name: PT1570-R10-4GE image (pon+honk+doona)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -40,6 +40,8 @@ jobs:
         id: ib
         env:
           GH_TOKEN: ${{ github.token }}
+          # 同 build-imagebuilder：根目录非 git 仓库，gh release list 需 GH_REPO
+          # 才能查到 imagebuilder-* release，否则永远回退 artifact。
           GH_REPO: ${{ github.repository }}
           IB_URL: ${{ inputs.ib_url }}
         shell: bash
@@ -118,7 +120,7 @@ jobs:
             FILES="$GITHUB_WORKSPACE/ci/files" \
             BIN_DIR="$GITHUB_WORKSPACE/out" V=s
 
-      - name: Verify manifest contains pon+honk
+      - name: Verify manifest contains pon+honk (doona embedded in honk via native-ui, no separate package)
         shell: bash
         run: |
           set -euo pipefail
