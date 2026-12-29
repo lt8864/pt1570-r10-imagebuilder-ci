@@ -31,3 +31,7 @@
 
 - IB 内核固定为产出它的那次全编内核（BTF 已开）；换内核/上游大更新需重跑第 1 步。
 - 刷机只用 `*-squashfs-sysupgrade.itb`，recovery 不能当 sysupgrade。
+
+## doona
+
+daeuniverse/openwrt-packages 没有独立 doona 包：honk 以 native-ui 特性在编译时内嵌 doona 面板，经 native API 的 /ui 提供。pon+honk 打包固件已含 doona，无需额外包或全编。
